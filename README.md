@@ -28,6 +28,7 @@
 | [Puffin](https://huggingface.co/datasets/LDJnr/Puffin) | 3K | English | Exactly 3,000 multi-turn examples; each response via GPT‑4. | apache-2.0 |
 | [cc_sbu_align](https://huggingface.co/datasets/Vision-CAIR/cc_sbu_align) | 4K | English | MiniGPT‑4 alignment data (image–text). | bsd-3-clause |
 | [QA-Feedback](https://huggingface.co/datasets/tasksource/QA-Feedback) | 4K | English | Re‑constructed ASQA with human feedback. | - |
+| [Present of AI Timeline](https://github.com/techa-ai/ai-timeline-dataset) | 5.2K | English | Curated, source-linked timeline of 5,200+ AI industry events across 1,360+ publishers with daily updates. | cc-by-4.0 |
 | [SLF5K](https://huggingface.co/datasets/JeremyAlain/SLF5K) | 5K | English | Summarization with Language Feedback (5K unique samples). | apache-2.0 |
 | [blended_skill_talk](https://huggingface.co/datasets/blended_skill_talk) | 7K | English | 7k conversations blending personality, empathy, and knowledge. | - |
 | [GSM‑IC](https://github.com/google-research-datasets/GSM-IC) | 8K | English | Grade‑School Math with Irrelevant Context (distractor sentences). | -
