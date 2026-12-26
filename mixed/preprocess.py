@@ -9,7 +9,20 @@ import sqlite3
 from tempfile import TemporaryDirectory
 
 
-def read_chats(path):
+def validate_turn_order(chat):
+    """Require an optional system prompt followed by complete user/assistant pairs."""
+    first = 1 if chat[0]["role"] == "system" else 0
+    for i, turn in enumerate(chat):
+        expected = "system" if i < first else ("user", "assistant")[(i - first) % 2]
+        if turn["role"] != expected:
+            raise ValueError(f"chat[{i}]: expected role {expected}")
+        if not turn["content"].strip():
+            raise ValueError(f"chat[{i}]: expected non-empty content")
+    if len(chat) == first or (len(chat) - first) % 2:
+        raise ValueError(f"chat[{len(chat) - 1}]: expected a complete user/assistant pair")
+
+
+def read_chats(path, *, strict_roles=False):
     with path.open(encoding="utf-8-sig") as stream:
         for number, line in enumerate(stream, 1):
             if not line.strip():
@@ -25,6 +38,8 @@ def read_chats(path):
                             or not turn["role"].strip()
                             or not isinstance(turn.get("content"), str)):
                         raise ValueError(f"chat[{i}] needs a role and text content")
+                if strict_roles:
+                    validate_turn_order(chat)
                 key = json.dumps(chat, sort_keys=True, ensure_ascii=False, allow_nan=False)
                 payload = json.dumps(row, ensure_ascii=False, allow_nan=False)
                 yield hashlib.sha256(key.encode()).digest(), payload
@@ -32,7 +47,7 @@ def read_chats(path):
                 raise ValueError(f"{path}:{number}: {exc}") from exc
 
 
-def merge(paths, output, seed=42, limit=None):
+def merge(paths, output, seed=42, limit=None, *, strict_roles=False):
     """Keep the first record for each conversation, including its metadata."""
     if limit is not None and limit < 1:
         raise ValueError("--limit must be positive")
@@ -46,7 +61,7 @@ def merge(paths, output, seed=42, limit=None):
     with closing(sqlite3.connect("")) as db:
         db.execute("CREATE TABLE chats (key BLOB PRIMARY KEY, position INTEGER, data TEXT)")
         for path in paths:
-            for key, payload in read_chats(path):
+            for key, payload in read_chats(path, strict_roles=strict_roles):
                 total += 1
                 db.execute("INSERT OR IGNORE INTO chats VALUES (?, ?, ?)",
                            (key, rng.getrandbits(63), payload))
@@ -69,6 +84,8 @@ def main(argv=None):
     parser.add_argument("--output", type=Path, help="New local JSONL file. Existing files are never replaced.")
     parser.add_argument("--seed", type=int, default=42, help="Shuffle seed (default: 42)")
     parser.add_argument("--limit", type=int, help="Sample at most this many unique conversations")
+    parser.add_argument("--strict-roles", action="store_true",
+                        help="Require non-empty text and user/assistant pairs after an optional system turn")
     args = parser.parse_args(argv)
     if not (args.output or args.dataset_name):
         parser.error("specify --output to save locally, or a repository name to upload")
@@ -76,7 +93,7 @@ def main(argv=None):
     with TemporaryDirectory() as temp:
         output = args.output or Path(temp) / "mix.jsonl"
         try:
-            merge(inputs, output, args.seed, args.limit)
+            merge(inputs, output, args.seed, args.limit, strict_roles=args.strict_roles)
         except (OSError, ValueError, sqlite3.Error) as exc:
             parser.error(str(exc))
         if args.dataset_name:

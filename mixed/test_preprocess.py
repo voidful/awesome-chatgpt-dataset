@@ -46,3 +46,29 @@ class MergeTests(unittest.TestCase):
             self.assertEqual(len(self.output.read_text(encoding="utf-8").splitlines()), 1)
             main(["test-owner/sample", "--input", str(self.output)])
             hub.load_dataset.return_value.push_to_hub.assert_called_once_with("test-owner/sample", private=True)
+
+    def test_strict_conversation_roles_and_boundaries(self):
+        path = self.root / "roles.jsonl"
+
+        def row(*roles):
+            return json.dumps({"chat": [{"role": r, "content": "hello"} for r in roles]}) + "\n"
+
+        valid = row("system", "user", "assistant", "user", "assistant")
+        for invalid in (row("assistnt", "assistant"), row("user", "user"),
+                        row("system"), row("assistant"), row("user", "assistant", "assistant"),
+                        row("user", "assistant").replace("hello", " ")):
+            with self.subTest(turns=invalid):
+                path.write_text(valid + invalid, encoding="utf-8")
+                with self.assertRaisesRegex(ValueError, r"roles.jsonl:2: chat\["):
+                    merge([path], self.output, limit=1, strict_roles=True)
+                self.assertFalse(self.output.exists())
+        path.write_text(valid, encoding="utf-8")
+        main(["--input", str(path), "--output", str(self.output), "--strict-roles"])
+        self.assertEqual(json.loads(self.output.read_text()), json.loads(valid))
+
+    def test_permissive_mode_keeps_custom_roles(self):
+        row = {"chat": [{"role": "tool", "content": "result"}]}
+        path = self.root / "tool.jsonl"
+        path.write_text(json.dumps(row), encoding="utf-8")
+        merge([path], self.output)
+        self.assertEqual(json.loads(self.output.read_text()), row)

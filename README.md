@@ -13,6 +13,16 @@ python3 -c "import json; print([json.loads(line)['chat'][0] for line in open('sa
 
 Expect two conversations. Each input line is a JSON object with a non-empty `chat` array of turns containing `role` and text `content`. The merger checks every row, reports the file and line on errors, and keeps the first copy of each conversation. It ignores object key order and preserves turn order. Choose a new output filename each time.
 
+For supervised dialogue pairs, add `--strict-roles`. This checks non-blank
+text, allows one initial `system` turn and then requires one or more complete
+`user`, `assistant` pairs. Errors identify the input line and zero-based turn
+index, even beyond the sample limit. Leave the flag off for custom roles,
+tool calls or unfinished conversations.
+
+```bash
+python3 mixed/preprocess.py --input mixed/example.jsonl --output pairs.jsonl --strict-roles
+```
+
 To mix real data, review the source terms and disk requirements. Run only your chosen converters from `mixed/dataset/` (they download data and may require `nlp2` and `datasets`). Return to the repository root. Select the generated files explicitly, or omit `--input` to use **all** JSONL files in `mixed/dataset/`.
 
 ```bash
