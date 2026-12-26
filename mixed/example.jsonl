@@ -1,0 +1,3 @@
+{"chat":[{"role":"user","content":"2 + 3 = ?"},{"role":"assistant","content":"5"}]}
+{"chat":[{"role":"user","content":"台灣的英文怎麼寫？"},{"role":"assistant","content":"Taiwan"}]}
+{"chat":[{"content":"2 + 3 = ?","role":"user"},{"role":"assistant","content":"5"}]}

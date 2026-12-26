@@ -1,38 +1,92 @@
-from datasets import load_dataset, concatenate_datasets
+"""Merge conversational JSONL locally. Upload only when given a Hub repository."""
 import argparse
+from contextlib import closing
+import hashlib
+import json
+from pathlib import Path
+import random
+import sqlite3
+from tempfile import TemporaryDirectory
 
-def load_and_concatenate_data():
-    data_list = []
-    for dataset_name in nlp2.get_files_from_dir('./dataset', match='jsonl'):
-        print(dataset_name)
-        data_list.append(load_dataset("json", data_files=dataset_name)['train'])
-    ds = concatenate_datasets(data_list)
-    ds = ds.shuffle()
-    print(ds, ds[0])
-    return ds
 
-def add_hash(ds):
-    return ds.map(lambda example: {"hash": hash(str(example["chat"]))})
+def read_chats(path):
+    with path.open(encoding="utf-8-sig") as stream:
+        for number, line in enumerate(stream, 1):
+            if not line.strip():
+                continue
+            try:
+                row = json.loads(line)
+                chat = row.get("chat") if isinstance(row, dict) else None
+                if not isinstance(chat, list) or not chat:
+                    raise ValueError("expected a non-empty 'chat' list")
+                for i, turn in enumerate(chat):
+                    if (not isinstance(turn, dict)
+                            or not isinstance(turn.get("role"), str)
+                            or not turn["role"].strip()
+                            or not isinstance(turn.get("content"), str)):
+                        raise ValueError(f"chat[{i}] needs a role and text content")
+                key = json.dumps(chat, sort_keys=True, ensure_ascii=False, allow_nan=False)
+                payload = json.dumps(row, ensure_ascii=False, allow_nan=False)
+                yield hashlib.sha256(key.encode()).digest(), payload
+            except ValueError as exc:
+                raise ValueError(f"{path}:{number}: {exc}") from exc
 
-def filter_unique(ds):
-    uniques = set(ds.unique("hash"))
-    return ds.filter(lambda example, uniques=uniques: check_uniques(example, uniques), batched=True)
 
-def check_uniques(example, uniques):
-    if example["hash"] in uniques:
-        uniques.remove(example["hash"])
-        return True
-    else:
-        return False
+def merge(paths, output, seed=42, limit=None):
+    """Keep the first record for each conversation, including its metadata."""
+    if limit is not None and limit < 1:
+        raise ValueError("--limit must be positive")
+    if output.exists():
+        raise FileExistsError(f"{output} already exists. Choose another --output.")
+    if not paths:
+        raise ValueError("No JSONL inputs found. Use --input file1.jsonl file2.jsonl")
+    rng = random.Random(seed)
+    total = 0
+    # Spool to disk so the full corpus never has to fit in RAM.
+    with closing(sqlite3.connect("")) as db:
+        db.execute("CREATE TABLE chats (key BLOB PRIMARY KEY, position INTEGER, data TEXT)")
+        for path in paths:
+            for key, payload in read_chats(path):
+                total += 1
+                db.execute("INSERT OR IGNORE INTO chats VALUES (?, ?, ?)",
+                           (key, rng.getrandbits(63), payload))
+        if not total:
+            raise ValueError("Inputs contain no chat records")
+        unique = db.total_changes
+        rows = db.execute("SELECT data FROM chats ORDER BY position, key LIMIT ?",
+                          (limit if limit is not None else -1,))
+        # Validate every input before creating the destination. Never truncate an input.
+        with output.open("x", encoding="utf-8") as stream:
+            for written, (payload,) in enumerate(rows, 1):
+                stream.write(payload + "\n")
+    print(f"Read {total}, dropped {total - unique} duplicates, wrote {written} to {output}")
 
-def main(dataset_name):
-    ds = load_and_concatenate_data()
-    ds = add_hash(ds)
-    ds = filter_unique(ds)
-    ds.push_to_hub(dataset_name, private=True)
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("dataset_name", nargs="?", help="Optional private Hub destination (owner/name)")
+    parser.add_argument("--input", type=Path, nargs="+", help="Files to merge (default: mixed/dataset/*.jsonl)")
+    parser.add_argument("--output", type=Path, help="New local JSONL file. Existing files are never replaced.")
+    parser.add_argument("--seed", type=int, default=42, help="Shuffle seed (default: 42)")
+    parser.add_argument("--limit", type=int, help="Sample at most this many unique conversations")
+    args = parser.parse_args(argv)
+    if not (args.output or args.dataset_name):
+        parser.error("specify --output to save locally, or a repository name to upload")
+    inputs = args.input or sorted(Path(__file__).resolve().with_name("dataset").glob("*.jsonl"))
+    with TemporaryDirectory() as temp:
+        output = args.output or Path(temp) / "mix.jsonl"
+        try:
+            merge(inputs, output, args.seed, args.limit)
+        except (OSError, ValueError, sqlite3.Error) as exc:
+            parser.error(str(exc))
+        if args.dataset_name:
+            try:
+                from datasets import load_dataset
+            except ImportError:
+                parser.error("Hub upload requires the datasets package. Install with pip install datasets")
+            ds = load_dataset("json", data_files=str(output), split="train")
+            ds.push_to_hub(args.dataset_name, private=True)
+
 
 if __name__ == "__main__":
-    parser = argparse.ArgumentParser(description="Process and push dataset to Hugging Face's Dataset Hub.")
-    parser.add_argument('dataset_name', type=str, help='The name of the dataset repository on Hugging Face Hub')
-    args = parser.parse_args()
-    main(args.dataset_name)
+    main()

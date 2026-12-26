@@ -4,14 +4,26 @@
 ## Unlock the Power of LLM: Explore These Datasets to Train Your Own ChatGPT!
 
 ## Select your own mixed dataset
-> ```bash
-> git clone https://github.com/voidful/awesome-chatgpt-dataset.git
-> cd awesome-chatgpt-dataset/mixed/dataset
-> ```
-> pick whatever dataset you want to use, then merge and upload:
-> ```bash
-> python preprocess.py your_dataset_name_to_HuggingFaceHub
-> ```
+Run from the repository root with Python 3. Test the merger offline first. The included example has three synthetic rows and one duplicate.
+
+```bash
+python3 mixed/preprocess.py --input mixed/example.jsonl --output sample.jsonl
+python3 -c "import json; print([json.loads(line)['chat'][0] for line in open('sample.jsonl', encoding='utf-8')])"
+```
+
+Expect two conversations. Each input line is a JSON object with a non-empty `chat` array of turns containing `role` and text `content`. The merger checks every row, reports the file and line on errors, and keeps the first copy of each conversation. It ignores object key order and preserves turn order. Choose a new output filename each time.
+
+To mix real data, review the source terms and disk requirements. Run only your chosen converters from `mixed/dataset/` (they download data and may require `nlp2` and `datasets`). Return to the repository root. Select the generated files explicitly, or omit `--input` to use **all** JSONL files in `mixed/dataset/`.
+
+```bash
+python3 mixed/preprocess.py --input mixed/dataset/Capybara_chat.jsonl mixed/dataset/alpaca_gpt4_chat.jsonl --output preview.jsonl --limit 100 --seed 42
+```
+
+Sampling happens after validation and deduplication, so allow temporary disk space for the full mix. Omit `--limit` to keep every unique chat. No data is uploaded unless you supply a Hub repository name. For a private upload, install `datasets`, authenticate with Hugging Face, and confirm permission to redistribute every source before running the following command.
+
+```bash
+python3 mixed/preprocess.py your-account/your-dataset --input preview.jsonl
+```
 
 ## Dataset Detail
 

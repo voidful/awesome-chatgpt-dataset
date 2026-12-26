@@ -169,5 +169,6 @@ cython_debug/
 #.idea/
 
 *.jsonl
+!/mixed/example.jsonl
 *.json
 /mixed/dataset/test_ds.py
