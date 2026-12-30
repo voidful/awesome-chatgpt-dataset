@@ -22,13 +22,28 @@ def validate_turn_order(chat):
         raise ValueError(f"chat[{len(chat) - 1}]: expected a complete user/assistant pair")
 
 
+def unique_fields(pairs):
+    """Reject ambiguous objects before json.loads silently discards earlier values."""
+    row = {}
+    for key, value in pairs:
+        if key in row:
+            raise ValueError(f"duplicate JSON field: {key!r}")
+        row[key] = value
+    return row
+
+
 def read_chats(path, *, strict_roles=False):
-    with path.open(encoding="utf-8-sig") as stream:
+    # Keep bad bytes until their own line, even if the text decoder reads ahead.
+    with path.open(encoding="utf-8-sig", errors="surrogateescape") as stream:
         for number, line in enumerate(stream, 1):
             if not line.strip():
                 continue
             try:
-                row = json.loads(line)
+                try:
+                    line.encode("utf-8")
+                except UnicodeEncodeError as exc:
+                    raise ValueError("invalid UTF-8 input") from exc
+                row = json.loads(line, object_pairs_hook=unique_fields)
                 chat = row.get("chat") if isinstance(row, dict) else None
                 if not isinstance(chat, list) or not chat:
                     raise ValueError("expected a non-empty 'chat' list")
@@ -42,9 +57,12 @@ def read_chats(path, *, strict_roles=False):
                     validate_turn_order(chat)
                 key = json.dumps(chat, sort_keys=True, ensure_ascii=False, allow_nan=False)
                 payload = json.dumps(row, ensure_ascii=False, allow_nan=False)
-                yield hashlib.sha256(key.encode()).digest(), payload
+                # Escaped lone surrogates can also occur in metadata outside chat.
+                payload.encode("utf-8")
+                fingerprint = hashlib.sha256(key.encode()).digest()
             except ValueError as exc:
                 raise ValueError(f"{path}:{number}: {exc}") from exc
+            yield fingerprint, payload
 
 
 def merge(paths, output, seed=42, limit=None, *, strict_roles=False):
@@ -60,11 +78,16 @@ def merge(paths, output, seed=42, limit=None, *, strict_roles=False):
     # Spool to disk so the full corpus never has to fit in RAM.
     with closing(sqlite3.connect("")) as db:
         db.execute("CREATE TABLE chats (key BLOB PRIMARY KEY, position INTEGER, data TEXT)")
+        # Draw once per unique chat. Replaying a shard must not change a sample.
+        db.create_function("next_position", 0, lambda: rng.getrandbits(63))
         for path in paths:
             for key, payload in read_chats(path, strict_roles=strict_roles):
                 total += 1
-                db.execute("INSERT OR IGNORE INTO chats VALUES (?, ?, ?)",
-                           (key, rng.getrandbits(63), payload))
+                db.execute(
+                    "INSERT INTO chats SELECT ?, next_position(), ? "
+                    "WHERE NOT EXISTS (SELECT 1 FROM chats WHERE key = ?)",
+                    (key, payload, key),
+                )
         if not total:
             raise ValueError("Inputs contain no chat records")
         unique = db.total_changes

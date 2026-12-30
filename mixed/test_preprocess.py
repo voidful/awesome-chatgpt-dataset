@@ -34,6 +34,37 @@ class MergeTests(unittest.TestCase):
                 merge([self.sample, bad], self.output, limit=1)
             self.assertFalse(self.output.exists())
 
+    def test_interleaved_duplicates_do_not_change_sample(self):
+        records = [{"chat": [{"role": "user", "content": str(i)}], "id": i}
+                   for i in range(16)]
+        original = self.root / "source.jsonl"
+        repeated = self.root / "duplicates.jsonl"
+        duplicate = {"id": 999, "chat": [{"content": "0", "role": "user"}]}
+        for path, rows in [(original, records), (repeated, records[:1] + [duplicate] + records[1:])]:
+            path.write_text("".join(json.dumps(row) + "\n" for row in rows), encoding="utf-8")
+        for limit in (None, 4):
+            first = self.root / f"unique-{limit}.jsonl"
+            second = self.root / f"repeated-{limit}.jsonl"
+            merge([original], first, seed=7, limit=limit)
+            merge([repeated], second, seed=7, limit=limit)
+            self.assertEqual(first.read_bytes(), second.read_bytes())
+            self.assertNotIn(b'"id": 999', second.read_bytes())
+
+    def test_invalid_bytes_metadata_and_duplicate_keys_keep_line_number(self):
+        source = self.root / "invalid.jsonl"
+        ok = b'{"chat":[{"role":"user","content":"ok"}]}'
+        for invalid in (
+            b'\xff',
+            b'{"metadata":"\\ud800",' + ok[1:],
+            b'{"chat":[],' + ok[1:],
+            b'{"chat":[{"role":"user","content":"a","content":"b"}]}',
+        ):
+            with self.subTest(invalid=invalid):
+                source.write_bytes(b'\xef\xbb\xbf' + ok + b'\r\n\r\n' + invalid)
+                with self.assertRaisesRegex(ValueError, r"invalid\.jsonl:3:"):
+                    merge([source], self.output, limit=1)
+                self.assertFalse(self.output.exists())
+
     def test_no_inputs(self):
         with self.assertRaisesRegex(ValueError, "No JSONL"):
             merge([], self.output)

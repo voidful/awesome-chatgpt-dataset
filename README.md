@@ -1,6 +1,8 @@
 # awesome-chatgpt-dataset
 ![Alt Text](https://github.com/voidful/awesome-chatgpt-dataset/raw/main/A%20cat%20%20to%20Unlock%20the%20Power%20of%20LLM%20Explore%20These%20Datasets%20to%20Train%20Your%20Own%20ChatGPT!.gif)    
 
+[Merger and sample input](mixed) · [Repository license](LICENSE)　Check each dataset provider’s terms separately.
+
 ## Unlock the Power of LLM: Explore These Datasets to Train Your Own ChatGPT!
 
 ## Select your own mixed dataset
@@ -11,7 +13,7 @@ python3 mixed/preprocess.py --input mixed/example.jsonl --output sample.jsonl
 python3 -c "import json; print([json.loads(line)['chat'][0] for line in open('sample.jsonl', encoding='utf-8')])"
 ```
 
-Expect two conversations. Each input line is a JSON object with a non-empty `chat` array of turns containing `role` and text `content`. The merger checks every row, reports the file and line on errors, and keeps the first copy of each conversation. It ignores object key order and preserves turn order. Choose a new output filename each time.
+Expect two conversations. Each input line is a JSON object with a non-empty `chat` array of turns containing `role` and text `content`. The merger checks every row, reports the file and line on errors, and keeps the first copy of each conversation. Only the `chat` array determines whether two conversations match. The first row keeps its metadata. Later source labels for the same chat are discarded, so keep a separate provenance file if you need all sources. Object key order is ignored and turn order is preserved. Choose a new output filename each time.
 
 For supervised dialogue pairs, add `--strict-roles`. This checks non-blank
 text, allows one initial `system` turn and then requires one or more complete
